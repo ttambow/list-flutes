@@ -19,10 +19,12 @@
     --bg: #e9ecf1; --card: #ffffff; --fg: #14171c; --muted: #6b7280;
     --line: #dde1e7; --accent: #2563eb; --danger: #dc2626; --focus: #2563eb;
     --on-accent: #ffffff; --radius: 12px; --radius-sm: 8px;
+    --lift: 0 8px 24px rgba(15, 23, 42, .18);
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #0b0d11; --card: #161a20; --fg: #eef1f5; --muted: #9aa3af;
-            --line: #2a3039; --accent: #4f8cff; --danger: #ef4444; --focus: #8ab4ff; }
+            --line: #2a3039; --accent: #4f8cff; --danger: #ef4444; --focus: #8ab4ff;
+            --lift: 0 8px 24px rgba(0, 0, 0, .5); }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
@@ -30,7 +32,20 @@
   main { max-width: 640px; margin: 0 auto;
          padding: max(40px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
                   max(64px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-  h1 { font-size: 1.6rem; margin: 0 0 20px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .tabs-row { display: flex; align-items: center; gap: 6px; margin: 0 -4px 16px; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; min-width: 0; padding: 4px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs [role=tab], #add-list { flex: none; padding: 6px 12px; font-size: .9rem; border-radius: 999px; white-space: nowrap; }
+  .tabs [role=tab][aria-selected=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .tabs .badge { margin-left: 6px; font-size: .75rem; opacity: .75; }
+
+  .head { display: flex; align-items: center; gap: 6px; margin: 0 0 20px; }
+  .head h1 { font-size: 1.6rem; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .head button { padding: 4px 10px; font-size: .8rem; color: var(--muted); }
+  .head button:disabled { opacity: .4; cursor: default; }
+
   form.add { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
          background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); }
@@ -43,10 +58,11 @@
   .filters { display: flex; gap: 6px; margin-bottom: 12px; font-size: .9rem; }
   .filters button { padding: 4px 10px; }
   .filters button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+
   ul { list-style: none; margin: 0; padding: 0; background: var(--card);
        border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-  li { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-       border-top: 1px solid var(--line); }
+  li { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 6px;
+       border-top: 1px solid var(--line); background: var(--card); }
   li:first-child { border-top: 0; }
   li input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
   li .text { flex: 1; word-break: break-word; cursor: text; }
@@ -54,7 +70,16 @@
   li .del { border: 0; background: none; color: var(--muted); padding: 2px 6px; font-size: 1.1rem; }
   li .del:hover { color: var(--danger); }
   li input.edit { flex: 1; }
+  li .handle { flex: none; display: flex; border: 0; background: none; padding: 6px 4px;
+               color: var(--muted); cursor: grab; touch-action: none;
+               user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  li .handle svg { width: 10px; height: 16px; }
+  ul.sorting { user-select: none; -webkit-user-select: none; }
+  ul.sorting li:not(.dragging) { transition: transform .15s ease; }
+  li.dragging { position: relative; z-index: 2; box-shadow: var(--lift); border-radius: var(--radius-sm); }
+  li.dragging .handle { cursor: grabbing; color: var(--accent); }
   .empty { padding: 24px; text-align: center; color: var(--muted); }
+
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
          margin-top: 12px; font-size: .9rem; color: var(--muted); }
   .bar .spacer { flex: 1; }
@@ -63,59 +88,217 @@
 </head>
 <body>
 <main>
-  <h1>List</h1>
-
-  <form class="add" id="add">
-    <input type="text" id="new" placeholder="What needs doing?" autocomplete="off" autofocus aria-label="New item">
-    <button class="primary" type="submit">Add</button>
-  </form>
-
-  <div class="filters" role="group" aria-label="Filter">
-    <button data-f="all" aria-pressed="true">All</button>
-    <button data-f="open" aria-pressed="false">Open</button>
-    <button data-f="done" aria-pressed="false">Done</button>
+  <div class="tabs-row">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Lists"></div>
+    <button id="add-list" type="button" title="New list" aria-label="New list">+</button>
   </div>
 
-  <ul id="list"></ul>
+  <div id="panel" role="tabpanel">
+    <div class="head">
+      <h1 id="title">List</h1>
+      <button id="rename-list" type="button">Rename</button>
+      <button id="delete-list" type="button">Delete list</button>
+    </div>
 
-  <div class="bar">
-    <span id="count"></span>
-    <span class="spacer"></span>
-    <button id="clear-done">Clear done</button>
-    <button id="export-json" title="Full backup you can import again">Export JSON</button>
-    <button id="export-md" title="Readable checklist">Export Markdown</button>
-    <button id="import">Import…</button>
-    <input type="file" id="file" accept=".json,application/json" hidden>
+    <form class="add" id="add">
+      <input type="text" id="new" placeholder="What needs doing?" autocomplete="off" autofocus aria-label="New item">
+      <button class="primary" type="submit">Add</button>
+    </form>
+
+    <div class="filters" role="group" aria-label="Filter">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="open" aria-pressed="false">Open</button>
+      <button data-f="done" aria-pressed="false">Done</button>
+    </div>
+
+    <ul id="list"></ul>
+
+    <div class="bar">
+      <span id="count"></span>
+      <span class="spacer"></span>
+      <button id="clear-done">Clear done</button>
+      <button id="export-json" title="Full backup of all lists, which you can import again">Export JSON</button>
+      <button id="export-md" title="Readable checklists">Export Markdown</button>
+      <button id="import">Import…</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
   </div>
 
+  <p id="move-hint" class="sr">Press the up or down arrow key to move this item.</p>
+  <div id="live" class="sr" aria-live="polite"></div>
 </main>
+
+<script id="core">
+// Pure data functions: no DOM, no storage. Kept separate so they can be tested on their own.
+const ListCore = (() => {
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const now = () => new Date().toISOString();
+
+  function normItem(t) {
+    if (!t || typeof t.text !== 'string') return null;
+    return { id: typeof t.id === 'string' && t.id ? t.id : uid(), text: t.text, done: !!t.done,
+             createdAt: t.createdAt || now(), doneAt: t.done ? (t.doneAt || null) : null };
+  }
+  const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(normItem).filter(Boolean);
+
+  function normList(l) {
+    if (!l || typeof l !== 'object') return null;
+    return { id: typeof l.id === 'string' && l.id ? l.id : uid(),
+             name: typeof l.name === 'string' && l.name.trim() ? l.name.trim() : 'List',
+             items: normItems(l.items) };
+  }
+  const newList = (name, items = []) => ({ id: uid(), name, items });
+
+  // Read saved data. If there is no v2 data yet, the old single list (v1) becomes a list called "List".
+  function loadState(v2Raw, v1Raw) {
+    let data = null, old = [];
+    try { data = JSON.parse(v2Raw); } catch {}
+    let lists = data && Array.isArray(data.lists) ? data.lists.map(normList).filter(Boolean) : [];
+    let activeId = data && data.activeId;
+    if (!lists.length) {
+      try { old = normItems(JSON.parse(v1Raw)); } catch {}
+      lists = [newList('List', old)];
+    }
+    if (!lists.some(l => l.id === activeId)) activeId = lists[0].id;
+    return { lists, activeId };
+  }
+
+  // Move item `id` to position `to` among the visible items (positions counted without the item itself).
+  // Hidden items (filtered out) keep their order around it.
+  function moveVisible(items, visibleIds, id, to) {
+    const item = items.find(t => t.id === id);
+    const vis = visibleIds.filter(v => v !== id);
+    if (!item || !vis.length) return items;
+    to = Math.max(0, Math.min(to, vis.length));
+    const rest = items.filter(t => t !== item);
+    const at = to < vis.length
+      ? rest.findIndex(t => t.id === vis[to])
+      : rest.findIndex(t => t.id === vis[vis.length - 1]) + 1;
+    rest.splice(at, 0, item);
+    return rest;
+  }
+  // One step up (-1) or down (+1) among the visible items.
+  function moveBy(items, visibleIds, id, delta) {
+    const i = visibleIds.indexOf(id);
+    if (i < 0) return items;
+    const to = Math.max(0, Math.min(i + delta, visibleIds.length - 1));
+    return to === i ? items : moveVisible(items, visibleIds, id, to);
+  }
+
+  // Accepts a v2 export ({lists}), a v1 export ({items}) or a bare array of items.
+  function parseImport(data) {
+    if (data && Array.isArray(data.lists)) return { kind: 'lists', lists: data.lists.map(normList).filter(Boolean) };
+    return { kind: 'items', items: normItems(Array.isArray(data) ? data : data && data.items) };
+  }
+  function mergeItems(items, incoming) {
+    const ids = new Set(items.map(t => t.id));
+    return items.concat(incoming.filter(t => !ids.has(t.id)));
+  }
+  function mergeLists(lists, incoming) {
+    const out = lists.map(l => ({ ...l, items: l.items.slice() }));
+    for (const l of incoming) {
+      const match = out.find(x => x.id === l.id);
+      if (match) match.items = mergeItems(match.items, l.items);
+      else out.push(l);
+    }
+    return out;
+  }
+  function toMarkdown(lists, date) {
+    return `# Lists (${date})\n\n` + lists.map(l => `## ${l.name}\n\n` +
+      (l.items.length ? l.items.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n') : '_Empty_') + '\n'
+    ).join('\n');
+  }
+
+  return { uid, normItem, normItems, normList, newList, loadState, moveVisible, moveBy,
+           parseImport, mergeItems, mergeLists, toMarkdown };
+})();
+</script>
 
 <script>
 (() => {
-  const KEY = 'list.items.v1';
+  const KEY = 'list.data.v2';
+  const OLD_KEY = 'list.items.v1';   // kept untouched as a safety copy of the pre-lists data
+  const C = ListCore;
   const $ = (s) => document.querySelector(s);
-  let items = load();
+  const HANDLE_SVG = '<svg viewBox="0 0 10 16" aria-hidden="true" fill="currentColor">' +
+    [3, 8, 13].map(y => `<circle cx="2.5" cy="${y}" r="1.5"/><circle cx="7.5" cy="${y}" r="1.5"/>`).join('') + '</svg>';
+
+  let state = C.loadState(localStorage.getItem(KEY), localStorage.getItem(OLD_KEY));
   let filter = 'all';
+  let drag = null;
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
-  }
-  function save() { localStorage.setItem(KEY, JSON.stringify(items)); render(); }
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const active = () => state.lists.find(l => l.id === state.activeId);
+  const visibleItems = () => active().items.filter(t => filter === 'all' || (filter === 'done') === t.done);
+  const persist = () => localStorage.setItem(KEY, JSON.stringify(state));
+  function save() { persist(); render(); }
+  const announce = (msg) => { $('#live').textContent = msg; };
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+  persist();   // writes the migrated data the first time
+
+  // ---------- rendering ----------
   function render() {
+    renderTabs();
+    const l = active();
+    $('#title').textContent = l.name;
+    document.title = state.lists.length > 1 ? `${l.name} · List` : 'List';
+    $('#delete-list').disabled = state.lists.length === 1;
+    $('#delete-list').title = state.lists.length === 1 ? 'You need at least one list' : '';
+    renderItems();
+    const open = l.items.filter(t => !t.done).length;
+    $('#count').textContent = `${open} open · ${l.items.length - open} done`;
+  }
+
+  function renderTabs() {
+    const bar = $('#tabs');
+    bar.innerHTML = '';
+    for (const l of state.lists) {
+      const on = l.id === state.activeId;
+      const open = l.items.filter(t => !t.done).length;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'tab-' + l.id;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', on);
+      b.setAttribute('aria-controls', 'panel');
+      b.setAttribute('aria-label', `${l.name}, ${plural(open, 'open item')}`);
+      b.tabIndex = on ? 0 : -1;
+      b.textContent = l.name;
+      if (open) {
+        const s = document.createElement('span');
+        s.className = 'badge'; s.textContent = open; s.setAttribute('aria-hidden', 'true');
+        b.append(s);
+      }
+      b.onclick = () => switchTo(l.id);
+      b.ondblclick = () => renameList(l.id);
+      bar.append(b);
+    }
+    $('#panel').setAttribute('aria-labelledby', 'tab-' + state.activeId);
+  }
+
+  function renderItems() {
     const list = $('#list');
     list.innerHTML = '';
-    const shown = items.filter(t => filter === 'all' || (filter === 'done') === t.done);
+    const l = active();
+    const shown = visibleItems();
     if (!shown.length) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = items.length ? 'Nothing here.' : 'Nothing on the list yet.';
+      li.textContent = l.items.length ? 'Nothing here.' : 'Nothing on this list yet.';
       list.append(li);
     }
     for (const t of shown) {
       const li = document.createElement('li');
+      li.dataset.id = t.id;
       if (t.done) li.className = 'done';
+
+      const h = document.createElement('button');
+      h.type = 'button'; h.className = 'handle'; h.innerHTML = HANDLE_SVG;
+      h.title = 'Drag to reorder';
+      h.setAttribute('aria-label', `Move: ${t.text}`);
+      h.setAttribute('aria-describedby', 'move-hint');
+      h.onkeydown = (e) => keyMove(e, t.id);
+      h.onpointerdown = (e) => startDrag(e, li, t.id);
 
       const cb = document.createElement('input');
       cb.type = 'checkbox'; cb.checked = t.done;
@@ -124,21 +307,19 @@
 
       const span = document.createElement('span');
       span.className = 'text'; span.textContent = t.text;
-      span.ondblclick = () => startEdit(li, span, t);
+      span.ondblclick = () => startEdit(span, t);
 
       const del = document.createElement('button');
       del.className = 'del'; del.textContent = '×'; del.title = 'Delete';
       del.setAttribute('aria-label', 'Delete');
-      del.onclick = () => { items = items.filter(x => x !== t); save(); };
+      del.onclick = () => { l.items = l.items.filter(x => x !== t); save(); };
 
-      li.append(cb, span, del);
+      li.append(h, cb, span, del);
       list.append(li);
     }
-    const open = items.filter(t => !t.done).length;
-    $('#count').textContent = `${open} open · ${items.length - open} done`;
   }
 
-  function startEdit(li, span, t) {
+  function startEdit(span, t) {
     const input = document.createElement('input');
     input.type = 'text'; input.className = 'edit'; input.value = t.text;
     span.replaceWith(input); input.focus(); input.select();
@@ -146,19 +327,161 @@
     const finish = (keep) => {
       if (finished) return; finished = true;
       const v = input.value.trim();
+      const l = active();
       if (keep && v) t.text = v;
-      if (keep && !v) items = items.filter(x => x !== t);
+      if (keep && !v) l.items = l.items.filter(x => x !== t);
       save();
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
     input.onblur = () => finish(true);
   }
 
+  // ---------- reordering: keyboard ----------
+  function focusHandle(id) {
+    const li = [...$('#list').children].find(r => r.dataset.id === id);
+    if (li) li.querySelector('.handle').focus();
+  }
+  function announcePosition(id) {
+    const vis = visibleItems().map(t => t.id);
+    announce(`Moved to position ${vis.indexOf(id) + 1} of ${vis.length}`);
+  }
+  function keyMove(e, id) {
+    const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const l = active();
+    const next = C.moveBy(l.items, visibleItems().map(t => t.id), id, d);
+    if (next === l.items) return;
+    l.items = next;
+    save();
+    focusHandle(id);
+    announcePosition(id);
+  }
+
+  // ---------- reordering: mouse and touch (Pointer Events) ----------
+  function startDrag(e, li, id) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const rows = [...$('#list').children].filter(r => r.dataset.id);
+    const i = rows.indexOf(li);
+    const boxes = rows.map(r => r.getBoundingClientRect());
+    const sy = scrollY;
+    drag = {
+      id, li, rows, i,
+      mids: boxes.map(b => b.top + sy + b.height / 2),       // page coordinates
+      h: boxes[i].height,
+      minDy: boxes[0].top - boxes[i].top,
+      maxDy: boxes[boxes.length - 1].bottom - boxes[i].bottom,
+      startY: e.clientY + sy, lastClientY: e.clientY, to: i, raf: 0,
+    };
+    handle.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    $('#list').classList.add('sorting');
+    handle.onpointermove = (ev) => { if (drag) { drag.lastClientY = ev.clientY; updateDrag(); } };
+    handle.onpointerup = () => endDrag(true);
+    handle.onpointercancel = () => endDrag(false);
+    handle.onlostpointercapture = () => endDrag(true);
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+
+  function updateDrag() {
+    const d = drag;
+    const dy = Math.max(d.minDy, Math.min(d.maxDy, d.lastClientY + scrollY - d.startY));
+    const center = d.mids[d.i] + dy;
+    let to = 0;
+    d.rows.forEach((r, j) => {
+      if (j === d.i) return;
+      let shift = 0;
+      if (j < d.i && center < d.mids[j]) shift = d.h;      // make room above
+      if (j > d.i && center > d.mids[j]) shift = -d.h;     // make room below
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+      if (d.mids[j] < center) to++;
+    });
+    d.to = to;
+    d.li.style.transform = `translateY(${dy}px)`;
+  }
+
+  function autoScroll() {
+    if (!drag) return;
+    const y = drag.lastClientY, edge = 64;
+    let v = 0;
+    if (y < edge) v = -Math.ceil((edge - y) / 4);
+    else if (y > innerHeight - edge) v = Math.ceil((y - (innerHeight - edge)) / 4);
+    if (v) { scrollBy(0, v); updateDrag(); }
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+
+  function endDrag(commit) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    cancelAnimationFrame(d.raf);
+    $('#list').classList.remove('sorting');
+    if (commit && d.to !== d.i) {
+      const l = active();
+      l.items = C.moveVisible(l.items, d.rows.map(r => r.dataset.id), d.id, d.to);
+      save();
+      announcePosition(d.id);
+    } else {
+      render();
+    }
+  }
+
+  // ---------- lists ----------
+  function switchTo(id) {
+    if (id === state.activeId) return;
+    state.activeId = id;
+    save();
+    const tab = document.getElementById('tab-' + id);
+    if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function renameList(id) {
+    const l = state.lists.find(x => x.id === id);
+    const name = prompt('Rename list', l.name);
+    if (name && name.trim()) { l.name = name.trim(); save(); }
+  }
+
+  $('#tabs').onkeydown = (e) => {
+    const n = state.lists.length;
+    const i = state.lists.findIndex(l => l.id === state.activeId);
+    const j = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    switchTo(state.lists[j].id);
+    document.getElementById('tab-' + state.lists[j].id).focus();
+  };
+
+  $('#add-list').onclick = () => {
+    const name = prompt('Name for the new list');
+    if (!name || !name.trim()) return;
+    const l = C.newList(name.trim());
+    state.lists.push(l);
+    state.activeId = l.id;
+    save();
+    document.getElementById('tab-' + l.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    $('#new').focus();
+  };
+
+  $('#rename-list').onclick = () => renameList(state.activeId);
+
+  $('#delete-list').onclick = () => {
+    if (state.lists.length === 1) return;
+    const l = active();
+    if (!confirm(`Delete the list "${l.name}" and its ${plural(l.items.length, 'item')}?`)) return;
+    const i = state.lists.indexOf(l);
+    state.lists.splice(i, 1);
+    state.activeId = state.lists[Math.max(0, i - 1)].id;
+    save();
+  };
+
+  // ---------- items ----------
   $('#add').onsubmit = (e) => {
     e.preventDefault();
     const v = $('#new').value.trim();
     if (!v) return;
-    items.push({ id: uid(), text: v, done: false, createdAt: new Date().toISOString(), doneAt: null });
+    active().items.push({ id: C.uid(), text: v, done: false, createdAt: new Date().toISOString(), doneAt: null });
     $('#new').value = '';
     save();
   };
@@ -170,10 +493,14 @@
   });
 
   $('#clear-done').onclick = () => {
-    const n = items.filter(t => t.done).length;
-    if (n && confirm(`Delete ${n} done item${n > 1 ? 's' : ''}?`)) { items = items.filter(t => !t.done); save(); }
+    const l = active();
+    const n = l.items.filter(t => t.done).length;
+    if (n && confirm(`Delete ${plural(n, 'done item')} from "${l.name}"?`)) {
+      l.items = l.items.filter(t => !t.done); save();
+    }
   };
 
+  // ---------- export / import ----------
   function download(name, type, text) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -184,33 +511,44 @@
 
   $('#export-json').onclick = () =>
     download(`list-${stamp()}.json`, 'application/json',
-      JSON.stringify({ app: 'list', version: 1, exportedAt: new Date().toISOString(), items }, null, 2));
+      JSON.stringify({ app: 'list', version: 2, exportedAt: new Date().toISOString(), lists: state.lists }, null, 2));
 
   $('#export-md').onclick = () =>
-    download(`list-${stamp()}.md`, 'text/markdown',
-      `# List (${stamp()})\n\n` + items.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n') + '\n');
+    download(`list-${stamp()}.md`, 'text/markdown', C.toMarkdown(state.lists, stamp()));
 
   $('#import').onclick = () => $('#file').click();
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      const incoming = (Array.isArray(data) ? data : data.items || [])
-        .filter(t => t && typeof t.text === 'string')
-        .map(t => ({ id: t.id || uid(), text: t.text, done: !!t.done,
-                     createdAt: t.createdAt || new Date().toISOString(), doneAt: t.doneAt || null }));
-      if (!incoming.length) return alert('No items found in that file.');
-      const replace = items.length &&
-        confirm(`Import ${incoming.length} items.\n\nOK = replace your current list\nCancel = add to it`);
-      if (replace) items = incoming;
-      else { const ids = new Set(items.map(t => t.id)); items.push(...incoming.filter(t => !ids.has(t.id))); }
-      save();
-    } catch { alert('That file is not a valid list export.'); }
+    let got;
+    try { got = C.parseImport(JSON.parse(await f.text())); }
+    catch { return alert('That file is not a valid list export.'); }
+
+    if (got.kind === 'lists') {
+      if (!got.lists.length) return alert('No lists found in that file.');
+      const n = got.lists.reduce((s, l) => s + l.items.length, 0);
+      const replace = confirm(`Import ${plural(got.lists.length, 'list')} with ${plural(n, 'item')}.\n\n` +
+        'OK = replace all your lists\nCancel = merge them into your lists');
+      state.lists = replace ? got.lists : C.mergeLists(state.lists, got.lists);
+      if (!state.lists.some(l => l.id === state.activeId)) state.activeId = state.lists[0].id;
+    } else {
+      if (!got.items.length) return alert('No items found in that file.');
+      const l = active();
+      const replace = l.items.length &&
+        confirm(`Import ${plural(got.items.length, 'item')} into "${l.name}".\n\nOK = replace this list\nCancel = add to it`);
+      l.items = replace ? got.items : C.mergeItems(l.items, got.items);
+    }
+    save();
   };
 
-  // Keep tabs in sync
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { items = load(); render(); } });
+  // Keep other open tabs in step, but stay on the list this tab is showing.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || drag) return;
+    const keep = state.activeId;
+    state = C.loadState(e.newValue, null);
+    if (state.lists.some(l => l.id === keep)) state.activeId = keep;
+    render();
+  });
 
   render();
 
