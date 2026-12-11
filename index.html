@@ -80,6 +80,32 @@
   li.dragging .handle { cursor: grabbing; color: var(--accent); }
   .empty { padding: 24px; text-align: center; color: var(--muted); }
 
+  /* Just deleted: crossed out in place until you leave the list */
+  li.deleted { background: color-mix(in srgb, var(--danger) 6%, var(--card)); }
+  li.deleted .text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--danger); opacity: .8; }
+  li .handle-gap { flex: none; width: 46px; }   /* lines the text up with the live rows */
+  li .undo { padding: 3px 10px; font-size: .85rem; color: var(--accent); border-color: var(--accent); }
+
+  dialog#bin { width: min(560px, calc(100vw - 24px)); max-height: min(80vh, 640px); padding: 0;
+               border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg);
+               box-shadow: var(--lift); }
+  dialog#bin::backdrop { background: rgba(0, 0, 0, .4); }
+  dialog#bin[open] { display: flex; flex-direction: column; }
+  .bin-head { display: flex; align-items: center; padding: 14px 14px 0 18px; }
+  .bin-head h2 { flex: 1; margin: 0; font-size: 1.2rem; }
+  .bin-head button { border: 0; background: none; font-size: 1.4rem; padding: 2px 8px; color: var(--muted); }
+  .bin-note { margin: 4px 18px 12px; font-size: .85rem; color: var(--muted); }
+  #bin-list { margin: 0 14px; overflow-y: auto; }
+  #bin-list li { padding: 10px 12px; gap: 8px; }
+  #bin-list .bin-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #bin-list .bin-info .text { cursor: default; }
+  #bin-list small { color: var(--muted); font-size: .8rem; }
+  #bin-list button { padding: 4px 10px; font-size: .85rem; }
+  #bin-list .wipe { color: var(--danger); }
+  .bin-foot { display: flex; justify-content: flex-end; padding: 12px 14px 14px; }
+  #empty-bin { color: var(--danger); font-size: .85rem; padding: 5px 12px; }
+  #empty-bin:disabled { opacity: .4; cursor: default; }
+
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
          margin-top: 12px; font-size: .9rem; color: var(--muted); }
   .bar .spacer { flex: 1; }
@@ -132,6 +158,7 @@
       <span id="count"></span>
       <span class="spacer"></span>
       <button id="clear-done">Clear done</button>
+      <button id="open-bin" type="button">Bin</button>
       <button id="export-json" title="Full backup of all lists, which you can import again">Export JSON</button>
       <button id="export-md" title="Readable checklists">Export Markdown</button>
       <button id="import">Import…</button>
@@ -139,6 +166,18 @@
       <span id="backed-up"></span>
     </div>
   </div>
+
+  <dialog id="bin" aria-labelledby="bin-title">
+    <div class="bin-head">
+      <h2 id="bin-title">Bin</h2>
+      <button id="close-bin" type="button" aria-label="Close">×</button>
+    </div>
+    <p class="bin-note">Deleted items stay here for 5 days, then they're wiped.</p>
+    <ul id="bin-list"></ul>
+    <div class="bin-foot">
+      <button id="empty-bin" type="button">Empty bin</button>
+    </div>
+  </dialog>
 
   <p id="move-hint" class="sr">Press the up or down arrow key to move this item.</p>
   <div id="live" class="sr" aria-live="polite"></div>
@@ -152,8 +191,28 @@ const ListCore = (() => {
 
   function normItem(t) {
     if (!t || typeof t.text !== 'string') return null;
-    return { id: typeof t.id === 'string' && t.id ? t.id : uid(), text: t.text, done: !!t.done,
-             createdAt: t.createdAt || now(), doneAt: t.done ? (t.doneAt || null) : null };
+    const item = { id: typeof t.id === 'string' && t.id ? t.id : uid(), text: t.text, done: !!t.done,
+                   createdAt: t.createdAt || now(), doneAt: t.done ? (t.doneAt || null) : null };
+    if (t.deletedAt) item.deletedAt = t.deletedAt;   // in the bin
+    return item;
+  }
+  // Deleted items stay in their list (so Restore puts them back in place) with a deletedAt time.
+  const isLive = (t) => !t.deletedAt;
+  const liveItems = (items) => items.filter(isLive);
+  function binItems(lists) {
+    const out = [];
+    for (const l of lists) for (const t of l.items) if (t.deletedAt) out.push({ list: l, item: t });
+    return out.sort((a, b) => Date.parse(b.item.deletedAt) - Date.parse(a.item.deletedAt));
+  }
+  // Wipe bin items deleted more than maxAgeMs ago (except ids in `keep`). Returns how many were wiped.
+  function purgeBin(lists, nowMs, maxAgeMs, keep = new Set()) {
+    let n = 0;
+    for (const l of lists) {
+      const before = l.items.length;
+      l.items = l.items.filter(t => !t.deletedAt || keep.has(t.id) || nowMs - Date.parse(t.deletedAt) < maxAgeMs);
+      n += before - l.items.length;
+    }
+    return n;
   }
   const normItems = (arr) => (Array.isArray(arr) ? arr : []).map(normItem).filter(Boolean);
 
@@ -221,12 +280,12 @@ const ListCore = (() => {
   }
   function toMarkdown(lists, date) {
     return `# Lists (${date})\n\n` + lists.map(l => `## ${l.name}\n\n` +
-      (l.items.length ? l.items.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n') : '_Empty_') + '\n'
+      (liveItems(l.items).length ? liveItems(l.items).map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n') : '_Empty_') + '\n'
     ).join('\n');
   }
 
   return { uid, normItem, normItems, normList, newList, loadState, moveVisible, moveBy,
-           parseImport, mergeItems, mergeLists, toMarkdown };
+           parseImport, mergeItems, mergeLists, toMarkdown, isLive, liveItems, binItems, purgeBin };
 })();
 </script>
 
@@ -242,9 +301,23 @@ const ListCore = (() => {
   let state = C.loadState(localStorage.getItem(KEY), localStorage.getItem(OLD_KEY));
   let filter = 'all';
   let drag = null;
+  // Items deleted while this list is on screen: shown crossed out with Undo until you switch list or reload.
+  let pending = new Set();
+  const BIN_DAYS = 5;
 
   const active = () => state.lists.find(l => l.id === state.activeId);
-  const visibleItems = () => active().items.filter(t => filter === 'all' || (filter === 'done') === t.done);
+  const matchesFilter = (t) => filter === 'all' || (filter === 'done') === t.done;
+  // What the list shows: live items plus this view's just-deleted ones.
+  const visibleItems = () => active().items.filter(t => (C.isLive(t) || pending.has(t.id)) && matchesFilter(t));
+  // What reordering works on: live items only.
+  const movableItems = () => active().items.filter(t => C.isLive(t) && matchesFilter(t));
+  function leaveView() { pending = new Set(); }   // just-deleted items now count as in the bin
+  function softDelete(items) {
+    const at = new Date().toISOString();
+    for (const t of items) { t.deletedAt = at; pending.add(t.id); }
+  }
+  function wipeOld() { return C.purgeBin(state.lists, Date.now(), BIN_DAYS * 86400000, pending); }
+  wipeOld();
   const persist = () => localStorage.setItem(KEY, JSON.stringify(state));
   function save() { persist(); render(); }
   const announce = (msg) => { $('#live').textContent = msg; };
@@ -261,8 +334,12 @@ const ListCore = (() => {
     $('#delete-list').disabled = state.lists.length === 1;
     $('#delete-list').title = state.lists.length === 1 ? 'You need at least one list' : '';
     renderItems();
-    const open = l.items.filter(t => !t.done).length;
-    $('#count').textContent = `${open} open · ${l.items.length - open} done`;
+    const live = C.liveItems(l.items);
+    const open = live.filter(t => !t.done).length;
+    $('#count').textContent = `${open} open · ${live.length - open} done`;
+    const binned = C.binItems(state.lists).length;
+    $('#open-bin').textContent = binned ? `Bin (${binned})` : 'Bin';
+    if ($('#bin').open) renderBin();
     renderBackup();
   }
 
@@ -284,7 +361,7 @@ const ListCore = (() => {
   };
 
   function renderBackup() {
-    const total = state.lists.reduce((s, l) => s + l.items.length, 0);
+    const total = state.lists.reduce((s, l) => s + C.liveItems(l.items).length, 0);
     const now = Date.now();
     const due = total > 0 && now - (backup.lastExport || backup.since) >= REMIND_AFTER
                 && now >= (backup.snoozeUntil || 0);
@@ -300,7 +377,7 @@ const ListCore = (() => {
     bar.innerHTML = '';
     for (const l of state.lists) {
       const on = l.id === state.activeId;
-      const open = l.items.filter(t => !t.done).length;
+      const open = l.items.filter(t => C.isLive(t) && !t.done).length;
       const b = document.createElement('button');
       b.type = 'button';
       b.id = 'tab-' + l.id;
@@ -330,10 +407,11 @@ const ListCore = (() => {
     if (!shown.length) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = l.items.length ? 'Nothing here.' : 'Nothing on this list yet.';
+      li.textContent = C.liveItems(l.items).length ? 'Nothing here.' : 'Nothing on this list yet.';
       list.append(li);
     }
     for (const t of shown) {
+      if (t.deletedAt) { list.append(deletedRow(t)); continue; }
       const li = document.createElement('li');
       li.dataset.id = t.id;
       if (t.done) li.className = 'done';
@@ -358,10 +436,74 @@ const ListCore = (() => {
       const del = document.createElement('button');
       del.className = 'del'; del.textContent = '×'; del.title = 'Delete';
       del.setAttribute('aria-label', 'Delete');
-      del.onclick = () => { l.items = l.items.filter(x => x !== t); save(); };
+      del.onclick = () => { softDelete([t]); save(); focusUndo(t.id); };
 
       li.append(h, cb, span, del);
       list.append(li);
+    }
+  }
+
+  // A just-deleted item: crossed out in place, with Undo.
+  function deletedRow(t) {
+    const li = document.createElement('li');
+    li.className = 'deleted';
+    li.dataset.deleted = t.id;
+    const gap = document.createElement('span');
+    gap.className = 'handle-gap';
+    const span = document.createElement('span');
+    span.className = 'text'; span.textContent = t.text;
+    const undo = document.createElement('button');
+    undo.type = 'button'; undo.className = 'undo'; undo.textContent = 'Undo';
+    undo.setAttribute('aria-label', `Undo delete: ${t.text}`);
+    undo.onclick = () => { delete t.deletedAt; pending.delete(t.id); save(); announce('Restored'); };
+    li.append(gap, span, undo);
+    return li;
+  }
+  function focusUndo(id) {
+    const li = [...$('#list').children].find(r => r.dataset.deleted === id);
+    if (li) li.querySelector('.undo').focus();
+    announce('Deleted. Undo is available.');
+  }
+
+  // ---------- bin ----------
+  function renderBin() {
+    const ul = $('#bin-list');
+    ul.innerHTML = '';
+    const rows = C.binItems(state.lists);
+    $('#empty-bin').disabled = !rows.length;
+    if (!rows.length) {
+      const li = document.createElement('li');
+      li.className = 'empty'; li.textContent = 'The bin is empty.';
+      ul.append(li);
+      return;
+    }
+    const multi = state.lists.length > 1;
+    for (const { list: l, item: t } of rows) {
+      const li = document.createElement('li');
+      const info = document.createElement('div');
+      info.className = 'bin-info';
+      const text = document.createElement('span');
+      text.className = 'text'; text.textContent = t.text;
+      const meta = document.createElement('small');
+      const age = Math.floor((Date.now() - Date.parse(t.deletedAt)) / 86400000);
+      const left = Math.max(0, BIN_DAYS - age);
+      meta.textContent = (multi ? `${l.name} · ` : '') + `deleted ${ago(Date.parse(t.deletedAt))} · ` +
+        (left <= 1 ? 'wiped within a day' : `wiped in ${left} days`);
+      info.append(text, meta);
+
+      const restore = document.createElement('button');
+      restore.type = 'button'; restore.textContent = 'Restore';
+      restore.setAttribute('aria-label', `Restore: ${t.text}`);
+      restore.onclick = () => { delete t.deletedAt; pending.delete(t.id); save(); announce('Restored'); };
+
+      const wipe = document.createElement('button');
+      wipe.type = 'button'; wipe.className = 'wipe'; wipe.textContent = 'Delete';
+      wipe.title = 'Delete forever';
+      wipe.setAttribute('aria-label', `Delete forever: ${t.text}`);
+      wipe.onclick = () => { l.items = l.items.filter(x => x !== t); pending.delete(t.id); save(); };
+
+      li.append(info, restore, wipe);
+      ul.append(li);
     }
   }
 
@@ -375,7 +517,7 @@ const ListCore = (() => {
       const v = input.value.trim();
       const l = active();
       if (keep && v) t.text = v;
-      if (keep && !v) l.items = l.items.filter(x => x !== t);
+      if (keep && !v) softDelete([t]);
       save();
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
@@ -388,7 +530,7 @@ const ListCore = (() => {
     if (li) li.querySelector('.handle').focus();
   }
   function announcePosition(id) {
-    const vis = visibleItems().map(t => t.id);
+    const vis = movableItems().map(t => t.id);
     announce(`Moved to position ${vis.indexOf(id) + 1} of ${vis.length}`);
   }
   function keyMove(e, id) {
@@ -396,7 +538,7 @@ const ListCore = (() => {
     if (!d) return;
     e.preventDefault();
     const l = active();
-    const next = C.moveBy(l.items, visibleItems().map(t => t.id), id, d);
+    const next = C.moveBy(l.items, movableItems().map(t => t.id), id, d);
     if (next === l.items) return;
     l.items = next;
     save();
@@ -477,6 +619,7 @@ const ListCore = (() => {
   // ---------- lists ----------
   function switchTo(id) {
     if (id === state.activeId) return;
+    leaveView();
     state.activeId = id;
     save();
     const tab = document.getElementById('tab-' + id);
@@ -515,8 +658,10 @@ const ListCore = (() => {
   $('#delete-list').onclick = () => {
     if (state.lists.length === 1) return;
     const l = active();
-    if (!confirm(`Delete the list "${l.name}" and its ${plural(l.items.length, 'item')}?`)) return;
+    const n = C.liveItems(l.items).length;
+    if (!confirm(`Delete the list "${l.name}" and its ${plural(n, 'item')}?\n\nThis can't be undone and its items don't go to the bin.`)) return;
     const i = state.lists.indexOf(l);
+    leaveView();
     state.lists.splice(i, 1);
     state.activeId = state.lists[Math.max(0, i - 1)].id;
     save();
@@ -539,11 +684,22 @@ const ListCore = (() => {
   });
 
   $('#clear-done').onclick = () => {
-    const l = active();
-    const n = l.items.filter(t => t.done).length;
-    if (n && confirm(`Delete ${plural(n, 'done item')} from "${l.name}"?`)) {
-      l.items = l.items.filter(t => !t.done); save();
-    }
+    const done = active().items.filter(t => C.isLive(t) && t.done);
+    if (!done.length) return;
+    softDelete(done);
+    save();
+    announce(`${plural(done.length, 'item')} deleted. Undo is available.`);
+  };
+
+  $('#open-bin').onclick = () => { renderBin(); $('#bin').showModal(); };
+  $('#close-bin').onclick = () => $('#bin').close();
+  $('#bin').onclick = (e) => { if (e.target === $('#bin')) $('#bin').close(); };   // click outside
+  $('#empty-bin').onclick = () => {
+    const n = C.binItems(state.lists).length;
+    if (!n || !confirm(`Delete ${plural(n, 'item')} in the bin forever?`)) return;
+    for (const l of state.lists) l.items = l.items.filter(C.isLive);
+    pending = new Set();
+    save();
   };
 
   // ---------- export / import ----------
@@ -605,7 +761,10 @@ const ListCore = (() => {
   });
 
   // A tab or installed app can stay open for days: re-check when it comes back into view.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderBackup(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (wipeOld()) save(); else renderBackup();
+  });
 
   render();
 
