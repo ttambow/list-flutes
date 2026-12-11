@@ -84,6 +84,15 @@
          margin-top: 12px; font-size: .9rem; color: var(--muted); }
   .bar .spacer { flex: 1; }
   .bar button { padding: 5px 10px; font-size: .85rem; }
+  #backed-up { width: 100%; font-size: .8rem; }
+
+  .remind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px;
+            padding: 8px 10px 8px 14px; border-radius: var(--radius-sm); font-size: .9rem;
+            background: color-mix(in srgb, var(--accent) 12%, var(--card));
+            border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
+  .remind[hidden] { display: none; }
+  .remind span { flex: 1; min-width: 12em; }
+  .remind button { padding: 5px 10px; font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -113,6 +122,12 @@
 
     <ul id="list"></ul>
 
+    <div class="remind" id="remind" role="status" hidden>
+      <span id="remind-text"></span>
+      <button class="primary" id="remind-export" type="button">Export now</button>
+      <button id="remind-later" type="button">Not now</button>
+    </div>
+
     <div class="bar">
       <span id="count"></span>
       <span class="spacer"></span>
@@ -121,6 +136,7 @@
       <button id="export-md" title="Readable checklists">Export Markdown</button>
       <button id="import">Import…</button>
       <input type="file" id="file" accept=".json,application/json" hidden>
+      <span id="backed-up"></span>
     </div>
   </div>
 
@@ -247,6 +263,36 @@ const ListCore = (() => {
     renderItems();
     const open = l.items.filter(t => !t.done).length;
     $('#count').textContent = `${open} open · ${l.items.length - open} done`;
+    renderBackup();
+  }
+
+  // ---------- backup reminder ----------
+  // Only Export JSON counts as a backup (Markdown can't be imported back).
+  const BACKUP_KEY = 'list.backup.v1';
+  const DAY = 86400000, REMIND_AFTER = 5 * DAY, SNOOZE = 1 * DAY;
+  function loadBackup() {
+    let b = {};
+    try { b = JSON.parse(localStorage.getItem(BACKUP_KEY)) || {}; } catch {}
+    if (!b.since) { b.since = Date.now(); localStorage.setItem(BACKUP_KEY, JSON.stringify(b)); }
+    return b;   // { since: first use, lastExport?: ms, snoozeUntil?: ms }
+  }
+  let backup = loadBackup();
+  const saveBackup = () => { localStorage.setItem(BACKUP_KEY, JSON.stringify(backup)); renderBackup(); };
+  const ago = (ms) => {
+    const d = Math.floor((Date.now() - ms) / DAY);
+    return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+  };
+
+  function renderBackup() {
+    const total = state.lists.reduce((s, l) => s + l.items.length, 0);
+    const now = Date.now();
+    const due = total > 0 && now - (backup.lastExport || backup.since) >= REMIND_AFTER
+                && now >= (backup.snoozeUntil || 0);
+    $('#remind').hidden = !due;
+    if (due) $('#remind-text').textContent = backup.lastExport
+      ? `💾 Last backup ${ago(backup.lastExport)}.`
+      : '💾 These lists are only saved in this browser. Export a backup?';
+    $('#backed-up').textContent = backup.lastExport ? `Backed up ${ago(backup.lastExport)}` : 'Not backed up yet';
   }
 
   function renderTabs() {
@@ -509,9 +555,16 @@ const ListCore = (() => {
   }
   const stamp = () => new Date().toISOString().slice(0, 10);
 
-  $('#export-json').onclick = () =>
+  function exportJson() {
     download(`list-${stamp()}.json`, 'application/json',
       JSON.stringify({ app: 'list', version: 2, exportedAt: new Date().toISOString(), lists: state.lists }, null, 2));
+    backup.lastExport = Date.now();
+    delete backup.snoozeUntil;
+    saveBackup();
+  }
+  $('#export-json').onclick = exportJson;
+  $('#remind-export').onclick = exportJson;
+  $('#remind-later').onclick = () => { backup.snoozeUntil = Date.now() + SNOOZE; saveBackup(); };
 
   $('#export-md').onclick = () =>
     download(`list-${stamp()}.md`, 'text/markdown', C.toMarkdown(state.lists, stamp()));
@@ -543,12 +596,16 @@ const ListCore = (() => {
 
   // Keep other open tabs in step, but stay on the list this tab is showing.
   window.addEventListener('storage', (e) => {
+    if (e.key === BACKUP_KEY) { backup = loadBackup(); renderBackup(); return; }
     if (e.key !== KEY || drag) return;
     const keep = state.activeId;
     state = C.loadState(e.newValue, null);
     if (state.lists.some(l => l.id === keep)) state.activeId = keep;
     render();
   });
+
+  // A tab or installed app can stay open for days: re-check when it comes back into view.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderBackup(); });
 
   render();
 
