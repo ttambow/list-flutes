@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>List</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --fg: #1d1d1f; --muted: #6e6e73;
+    --line: #e3e1dc; --accent: #2f6f4f; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161616; --card: #1f1f1f; --fg: #ececec; --muted: #9a9a9a;
+            --line: #2e2e2e; --accent: #6cc59a; --danger: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .85rem; margin: 0 0 24px; }
+  form.add { display: flex; gap: 8px; margin-bottom: 16px; }
+  input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
+         background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #10251a; } }
+  button:hover { filter: brightness(.96); }
+  .filters { display: flex; gap: 6px; margin-bottom: 12px; font-size: .9rem; }
+  .filters button { padding: 4px 10px; }
+  .filters button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card);
+       border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  li { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+       border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  li input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+  li .text { flex: 1; word-break: break-word; cursor: text; }
+  li.done .text { color: var(--muted); text-decoration: line-through; }
+  li .del { border: 0; background: none; color: var(--muted); padding: 2px 6px; font-size: 1.1rem; }
+  li .del:hover { color: var(--danger); }
+  li input.edit { flex: 1; }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+         margin-top: 12px; font-size: .9rem; color: var(--muted); }
+  .bar .spacer { flex: 1; }
+  .bar button { padding: 5px 10px; font-size: .85rem; }
+  footer { margin-top: 32px; font-size: .8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>List</h1>
+  <p class="sub">Saved only in this browser. Clearing site data loses it, so export now and then.</p>
+
+  <form class="add" id="add">
+    <input type="text" id="new" placeholder="What needs doing?" autocomplete="off" autofocus aria-label="New item">
+    <button class="primary" type="submit">Add</button>
+  </form>
+
+  <div class="filters" role="group" aria-label="Filter">
+    <button data-f="all" aria-pressed="true">All</button>
+    <button data-f="open" aria-pressed="false">Open</button>
+    <button data-f="done" aria-pressed="false">Done</button>
+  </div>
+
+  <ul id="list"></ul>
+
+  <div class="bar">
+    <span id="count"></span>
+    <span class="spacer"></span>
+    <button id="clear-done">Clear done</button>
+    <button id="export-json" title="Full backup you can import again">Export JSON</button>
+    <button id="export-md" title="Readable checklist">Export Markdown</button>
+    <button id="import">Import…</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+
+  <footer>Double-click an item to edit it. Enter saves, Esc cancels.</footer>
+</main>
+
+<script>
+(() => {
+  const KEY = 'list.items.v1';
+  const $ = (s) => document.querySelector(s);
+  let items = load();
+  let filter = 'all';
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+  }
+  function save() { localStorage.setItem(KEY, JSON.stringify(items)); render(); }
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function render() {
+    const list = $('#list');
+    list.innerHTML = '';
+    const shown = items.filter(t => filter === 'all' || (filter === 'done') === t.done);
+    if (!shown.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = items.length ? 'Nothing here.' : 'Nothing on the list yet.';
+      list.append(li);
+    }
+    for (const t of shown) {
+      const li = document.createElement('li');
+      if (t.done) li.className = 'done';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = t.done;
+      cb.setAttribute('aria-label', 'Done');
+      cb.onchange = () => { t.done = cb.checked; t.doneAt = t.done ? new Date().toISOString() : null; save(); };
+
+      const span = document.createElement('span');
+      span.className = 'text'; span.textContent = t.text;
+      span.ondblclick = () => startEdit(li, span, t);
+
+      const del = document.createElement('button');
+      del.className = 'del'; del.textContent = '×'; del.title = 'Delete';
+      del.setAttribute('aria-label', 'Delete');
+      del.onclick = () => { items = items.filter(x => x !== t); save(); };
+
+      li.append(cb, span, del);
+      list.append(li);
+    }
+    const open = items.filter(t => !t.done).length;
+    $('#count').textContent = `${open} open · ${items.length - open} done`;
+  }
+
+  function startEdit(li, span, t) {
+    const input = document.createElement('input');
+    input.type = 'text'; input.className = 'edit'; input.value = t.text;
+    span.replaceWith(input); input.focus(); input.select();
+    let finished = false;
+    const finish = (keep) => {
+      if (finished) return; finished = true;
+      const v = input.value.trim();
+      if (keep && v) t.text = v;
+      if (keep && !v) items = items.filter(x => x !== t);
+      save();
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); };
+    input.onblur = () => finish(true);
+  }
+
+  $('#add').onsubmit = (e) => {
+    e.preventDefault();
+    const v = $('#new').value.trim();
+    if (!v) return;
+    items.push({ id: uid(), text: v, done: false, createdAt: new Date().toISOString(), doneAt: null });
+    $('#new').value = '';
+    save();
+  };
+
+  document.querySelectorAll('.filters button').forEach(b => b.onclick = () => {
+    filter = b.dataset.f;
+    document.querySelectorAll('.filters button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    render();
+  });
+
+  $('#clear-done').onclick = () => {
+    const n = items.filter(t => t.done).length;
+    if (n && confirm(`Delete ${n} done item${n > 1 ? 's' : ''}?`)) { items = items.filter(t => !t.done); save(); }
+  };
+
+  function download(name, type, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 10);
+
+  $('#export-json').onclick = () =>
+    download(`list-${stamp()}.json`, 'application/json',
+      JSON.stringify({ app: 'list', version: 1, exportedAt: new Date().toISOString(), items }, null, 2));
+
+  $('#export-md').onclick = () =>
+    download(`list-${stamp()}.md`, 'text/markdown',
+      `# List (${stamp()})\n\n` + items.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n') + '\n');
+
+  $('#import').onclick = () => $('#file').click();
+  $('#file').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const incoming = (Array.isArray(data) ? data : data.items || [])
+        .filter(t => t && typeof t.text === 'string')
+        .map(t => ({ id: t.id || uid(), text: t.text, done: !!t.done,
+                     createdAt: t.createdAt || new Date().toISOString(), doneAt: t.doneAt || null }));
+      if (!incoming.length) return alert('No items found in that file.');
+      const replace = items.length &&
+        confirm(`Import ${incoming.length} items.\n\nOK = replace your current list\nCancel = add to it`);
+      if (replace) items = incoming;
+      else { const ids = new Set(items.map(t => t.id)); items.push(...incoming.filter(t => !ids.has(t.id))); }
+      save();
+    } catch { alert('That file is not a valid list export.'); }
+  };
+
+  // Keep tabs in sync
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { items = load(); render(); } });
+
+  render();
+})();
+</script>
+</body>
+</html>
