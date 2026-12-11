@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="List">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
 <title>List</title>
 <meta name="color-scheme" content="light dark">
 <style>
@@ -17,7 +25,9 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 40px 16px 64px; }
+  main { max-width: 640px; margin: 0 auto;
+         padding: max(40px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+                  max(64px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   h1 { font-size: 1.6rem; margin: 0 0 20px; }
   form.add { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
@@ -201,6 +211,8 @@
   window.addEventListener('storage', (e) => { if (e.key === KEY) { items = load(); render(); } });
 
   render();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 })();
 </script>
 </body>
