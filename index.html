@@ -9,40 +9,42 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="List">
-<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9ecf1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)">
 <title>List</title>
 <meta name="color-scheme" content="light dark">
 <style>
+  /* Same palette as the T Phone app (ttphone src/App.css) */
   :root {
-    --bg: #f6f5f2; --card: #fff; --fg: #1d1d1f; --muted: #6e6e73;
-    --line: #e3e1dc; --accent: #2f6f4f; --danger: #b3261e;
+    --bg: #e9ecf1; --card: #ffffff; --fg: #14171c; --muted: #6b7280;
+    --line: #dde1e7; --accent: #2563eb; --danger: #dc2626; --focus: #2563eb;
+    --on-accent: #ffffff; --radius: 12px; --radius-sm: 8px;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161616; --card: #1f1f1f; --fg: #ececec; --muted: #9a9a9a;
-            --line: #2e2e2e; --accent: #6cc59a; --danger: #ff8a80; }
+    :root { --bg: #0b0d11; --card: #161a20; --fg: #eef1f5; --muted: #9aa3af;
+            --line: #2a3039; --accent: #4f8cff; --danger: #ef4444; --focus: #8ab4ff; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg);
-         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 640px; margin: 0 auto;
          padding: max(40px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
                   max(64px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   h1 { font-size: 1.6rem; margin: 0 0 20px; }
   form.add { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
-         background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
-  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  button { font: inherit; padding: 8px 14px; border-radius: 8px; cursor: pointer;
+         background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  input[type=text]:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+  button { font: inherit; padding: 8px 14px; border-radius: var(--radius-sm); cursor: pointer;
            border: 1px solid var(--line); background: var(--card); color: var(--fg); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  @media (prefers-color-scheme: dark) { button.primary { color: #10251a; } }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   button:hover { filter: brightness(.96); }
   .filters { display: flex; gap: 6px; margin-bottom: 12px; font-size: .9rem; }
   .filters button { padding: 4px 10px; }
   .filters button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
   ul { list-style: none; margin: 0; padding: 0; background: var(--card);
-       border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+       border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
   li { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
        border-top: 1px solid var(--line); }
   li:first-child { border-top: 0; }
