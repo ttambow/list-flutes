@@ -18,8 +18,7 @@
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 640px; margin: 0 auto; padding: 40px 16px 64px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  .sub { color: var(--muted); font-size: .85rem; margin: 0 0 24px; }
+  h1 { font-size: 1.6rem; margin: 0 0 20px; }
   form.add { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
          background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
@@ -48,13 +47,11 @@
          margin-top: 12px; font-size: .9rem; color: var(--muted); }
   .bar .spacer { flex: 1; }
   .bar button { padding: 5px 10px; font-size: .85rem; }
-  footer { margin-top: 32px; font-size: .8rem; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
   <h1>List</h1>
-  <p class="sub">Saved only in this browser. Clearing site data loses it, so export now and then.</p>
 
   <form class="add" id="add">
     <input type="text" id="new" placeholder="What needs doing?" autocomplete="off" autofocus aria-label="New item">
@@ -79,7 +76,6 @@
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
 
-  <footer>Double-click an item to edit it. Enter saves, Esc cancels.</footer>
 </main>
 
 <script>
