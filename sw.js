@@ -1,7 +1,7 @@
 // Offline support. Your list itself lives in localStorage, not here;
 // this only keeps the app's own files so the page opens without a connection.
-const CACHE = 'list-v1';
-const FILES = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg',
+const CACHE = 'list-v2';
+const FILES = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png',
                '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
