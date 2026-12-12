@@ -45,6 +45,8 @@
   .head h1 { font-size: 1.6rem; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .head button { padding: 4px 10px; font-size: .8rem; color: var(--muted); }
   .head button:disabled { opacity: .4; cursor: default; }
+  .head input.title-edit { flex: 1; min-width: 0; font-size: 1.6rem; font-weight: bold;
+         padding: 0 8px; margin-left: -9px; }
 
   form.add { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=text] { flex: 1; padding: 10px 12px; font: inherit; color: inherit;
@@ -54,6 +56,7 @@
            border: 1px solid var(--line); background: var(--card); color: var(--fg); }
   button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
   button:hover { filter: brightness(.96); }
   .filters { display: flex; gap: 6px; margin-bottom: 12px; font-size: .9rem; }
   .filters button { padding: 4px 10px; }
@@ -105,6 +108,15 @@
   .bin-foot { display: flex; justify-content: flex-end; padding: 12px 14px 14px; }
   #empty-bin { color: var(--danger); font-size: .85rem; padding: 5px 12px; }
   #empty-bin:disabled { opacity: .4; cursor: default; }
+
+  /* The app's own popup, used instead of the browser's prompt/confirm/alert boxes */
+  dialog#ask { width: min(420px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line);
+               border-radius: var(--radius); background: var(--card); color: var(--fg); box-shadow: var(--lift); }
+  dialog#ask::backdrop { background: rgba(0, 0, 0, .4); }
+  dialog#ask form { padding: 18px 18px 14px; }
+  dialog#ask h2 { margin: 0 0 6px; font-size: 1.15rem; overflow-wrap: anywhere; }
+  dialog#ask p { margin: 0 0 16px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+  .ask-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
          margin-top: 12px; font-size: .9rem; color: var(--muted); }
@@ -177,6 +189,14 @@
     <div class="bin-foot">
       <button id="empty-bin" type="button">Empty bin</button>
     </div>
+  </dialog>
+
+  <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-msg">
+    <form method="dialog">
+      <h2 id="ask-title"></h2>
+      <p id="ask-msg"></p>
+      <div class="ask-btns" id="ask-btns"></div>
+    </form>
   </dialog>
 
   <p id="move-hint" class="sr">Press the up or down arrow key to move this item.</p>
@@ -324,6 +344,32 @@ const ListCore = (() => {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   persist();   // writes the migrated data the first time
+
+  // Our own popup instead of confirm()/alert(): those get Firefox's "prevent this page from
+  // creating additional dialogs" box, and once ticked they silently stop working.
+  // buttons: [{ label, value, kind: 'primary' | 'danger', focus }]. Resolves to the chosen value, '' if dismissed.
+  function ask(title, message, buttons) {
+    const d = $('#ask');
+    $('#ask-title').textContent = title;
+    $('#ask-msg').textContent = message || '';
+    $('#ask-msg').hidden = !message;
+    const box = $('#ask-btns');
+    box.innerHTML = '';
+    let focus = null;
+    for (const b of buttons) {
+      const el = document.createElement('button');
+      el.value = b.value; el.textContent = b.label;
+      if (b.kind) el.className = b.kind;
+      if (b.focus) focus = el;
+      box.append(el);
+    }
+    d.returnValue = '';
+    d.showModal();
+    (focus || box.lastElementChild).focus();
+    return new Promise(res => d.addEventListener('close', () => res(d.returnValue), { once: true }));
+  }
+  const tell = (title, message) => ask(title, message, [{ label: 'OK', value: 'ok', kind: 'primary' }]);
+  $('#ask').onclick = (e) => { if (e.target === $('#ask')) $('#ask').close(''); };   // click outside
 
   // ---------- rendering ----------
   function render() {
@@ -626,10 +672,47 @@ const ListCore = (() => {
     if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  function renameList(id) {
-    const l = state.lists.find(x => x.id === id);
-    const name = prompt('Rename list', l.name);
-    if (name && name.trim()) { l.name = name.trim(); save(); }
+  // Rename in place: the heading turns into a text box. Enter or tapping away saves, Esc cancels.
+  // For a brand new list (prevId given), cancelling or leaving it empty removes the list again.
+  function renameList(id, prevId = null) {
+    if ($('#title-edit')) return;
+    switchTo(id);
+    const l = active();
+    const h1 = $('#title');
+    const input = document.createElement('input');
+    input.type = 'text'; input.id = 'title-edit'; input.className = 'title-edit';
+    input.value = prevId ? '' : l.name;
+    input.placeholder = 'List name';
+    input.autocomplete = 'off'; input.enterKeyHint = 'done';
+    input.setAttribute('aria-label', prevId ? 'Name for the new list' : 'List name');
+    h1.hidden = true; $('#rename-list').hidden = true; $('#delete-list').hidden = true;
+    h1.after(input);
+    input.focus(); input.select();
+    let finished = false;
+    const finish = (keep) => {
+      if (finished) return; finished = true;
+      const v = input.value.trim();
+      input.remove();
+      h1.hidden = false; $('#rename-list').hidden = false; $('#delete-list').hidden = false;
+      if (keep && v) {
+        l.name = v;
+        save();
+        if (prevId) $('#new').focus(); else $('#rename-list').focus();
+        announce(prevId ? `List "${v}" created` : `Renamed to "${v}"`);
+      } else if (prevId && state.lists.length > 1) {
+        state.lists = state.lists.filter(x => x !== l);
+        state.activeId = state.lists.some(x => x.id === prevId) ? prevId : state.lists[0].id;
+        save();
+        $('#add-list').focus();
+      } else {
+        render();
+      }
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    };
+    input.onblur = () => finish(true);
   }
 
   $('#tabs').onkeydown = (e) => {
@@ -643,23 +726,25 @@ const ListCore = (() => {
   };
 
   $('#add-list').onclick = () => {
-    const name = prompt('Name for the new list');
-    if (!name || !name.trim()) return;
-    const l = C.newList(name.trim());
+    if ($('#title-edit')) return;
+    const prevId = state.activeId;
+    const l = C.newList('New list');
     state.lists.push(l);
-    state.activeId = l.id;
     save();
+    renameList(l.id, prevId);
     document.getElementById('tab-' + l.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    $('#new').focus();
   };
 
   $('#rename-list').onclick = () => renameList(state.activeId);
 
-  $('#delete-list').onclick = () => {
+  $('#delete-list').onclick = async () => {
     if (state.lists.length === 1) return;
     const l = active();
     const n = C.liveItems(l.items).length;
-    if (!confirm(`Delete the list "${l.name}" and its ${plural(n, 'item')}?\n\nThis can't be undone and its items don't go to the bin.`)) return;
+    const ok = await ask(`Delete "${l.name}"?`,
+      `This deletes the list and its ${plural(n, 'item')}. It can't be undone and the items don't go to the bin.`,
+      [{ label: 'Cancel', value: '', focus: true }, { label: 'Delete list', value: 'delete', kind: 'danger' }]);
+    if (ok !== 'delete' || !state.lists.includes(l) || state.lists.length === 1) return;
     const i = state.lists.indexOf(l);
     leaveView();
     state.lists.splice(i, 1);
@@ -694,9 +779,12 @@ const ListCore = (() => {
   $('#open-bin').onclick = () => { renderBin(); $('#bin').showModal(); };
   $('#close-bin').onclick = () => $('#bin').close();
   $('#bin').onclick = (e) => { if (e.target === $('#bin')) $('#bin').close(); };   // click outside
-  $('#empty-bin').onclick = () => {
+  $('#empty-bin').onclick = async () => {
     const n = C.binItems(state.lists).length;
-    if (!n || !confirm(`Delete ${plural(n, 'item')} in the bin forever?`)) return;
+    if (!n) return;
+    const ok = await ask('Empty the bin?', `${plural(n, 'item')} will be deleted forever.`,
+      [{ label: 'Cancel', value: '', focus: true }, { label: 'Empty bin', value: 'empty', kind: 'danger' }]);
+    if (ok !== 'empty') return;
     for (const l of state.lists) l.items = l.items.filter(C.isLive);
     pending = new Set();
     save();
@@ -731,21 +819,30 @@ const ListCore = (() => {
     if (!f) return;
     let got;
     try { got = C.parseImport(JSON.parse(await f.text())); }
-    catch { return alert('That file is not a valid list export.'); }
+    catch { return tell("Can't import that file", 'It is not a valid list export.'); }
 
     if (got.kind === 'lists') {
-      if (!got.lists.length) return alert('No lists found in that file.');
+      if (!got.lists.length) return tell('Nothing to import', 'No lists found in that file.');
       const n = got.lists.reduce((s, l) => s + l.items.length, 0);
-      const replace = confirm(`Import ${plural(got.lists.length, 'list')} with ${plural(n, 'item')}.\n\n` +
-        'OK = replace all your lists\nCancel = merge them into your lists');
-      state.lists = replace ? got.lists : C.mergeLists(state.lists, got.lists);
+      const how = await ask(`Import ${plural(got.lists.length, 'list')} with ${plural(n, 'item')}?`,
+        'Merge adds them to your lists. Replace all swaps your lists for the ones in the file.',
+        [{ label: 'Cancel', value: '' }, { label: 'Replace all', value: 'replace', kind: 'danger' },
+         { label: 'Merge', value: 'merge', kind: 'primary', focus: true }]);
+      if (!how) return;
+      leaveView();
+      state.lists = how === 'replace' ? got.lists : C.mergeLists(state.lists, got.lists);
       if (!state.lists.some(l => l.id === state.activeId)) state.activeId = state.lists[0].id;
     } else {
-      if (!got.items.length) return alert('No items found in that file.');
+      if (!got.items.length) return tell('Nothing to import', 'No items found in that file.');
       const l = active();
-      const replace = l.items.length &&
-        confirm(`Import ${plural(got.items.length, 'item')} into "${l.name}".\n\nOK = replace this list\nCancel = add to it`);
-      l.items = replace ? got.items : C.mergeItems(l.items, got.items);
+      let how = 'add';
+      if (C.liveItems(l.items).length) {
+        how = await ask(`Import ${plural(got.items.length, 'item')} into "${l.name}"?`, '',
+          [{ label: 'Cancel', value: '' }, { label: 'Replace this list', value: 'replace', kind: 'danger' },
+           { label: 'Add to it', value: 'add', kind: 'primary', focus: true }]);
+        if (!how || !state.lists.includes(l)) return;
+      }
+      l.items = how === 'replace' ? got.items : C.mergeItems(l.items, got.items);
     }
     save();
   };

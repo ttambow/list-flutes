@@ -1,6 +1,6 @@
 // Offline support. Your list itself lives in localStorage, not here;
 // this only keeps the app's own files so the page opens without a connection.
-const CACHE = 'list-v6';
+const CACHE = 'list-v7';
 const FILES = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png',
                '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
